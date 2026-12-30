@@ -90,6 +90,27 @@ class CreateRunDBTest(unittest.TestCase):
     def tearDown(self):
         self.rundb.runs.delete_many({"args.username": "TestRunDbUser"})
 
+    def _calc_itp(self, *, tc="10+0.1", count=0, games=0, llr=None):
+        run = {
+            "args": {"throughput": 100.0, "tc": tc, "threads": 1},
+            "results": {"wins": games, "losses": 0, "draws": 0},
+        }
+        if llr is not None:
+            run["args"]["sprt"] = {"llr": llr}
+        self.rundb.calc_itp(run, count)
+        return run["args"]["itp"]
+
+    def test_05_calc_itp_time_control_scaling(self):
+        self.assertAlmostEqual(self._calc_itp(tc="60+0.6"), 100.0 * 6**1.161)
+
+    def test_06_calc_itp_active_run_penalty(self):
+        self.assertAlmostEqual(self._calc_itp(count=4), 50.0)
+
+    def test_07_calc_itp_llr_bonus(self):
+        self.assertAlmostEqual(self._calc_itp(llr=2.0), 200.0)
+        self.assertAlmostEqual(self._calc_itp(llr=0.0), 100.0)
+        self.assertAlmostEqual(self._calc_itp(llr=-1.0), 100.0)
+
     def _create_test_run(
         self,
         *,

@@ -1477,12 +1477,14 @@ class RunDb:
         # so that long TCs compromise between worse latency and chewing too many cores.
         tc_ratio = get_tc_ratio(run["args"]["tc"], run["args"]["threads"])
         if tc_ratio > 1:  # Don't boost VSTC tests
-            # LTC/STC tc_ratio = 6, target latency ratio = 3/2,
-            # --> LTC itp = 4 --> power = log(4)/log(6) ~ 0.774
-            itp *= tc_ratio**0.774
+            # LTC/STC tc_ratio = 6, target latency ratio = 3/4,
+            # --> LTC itp = 8 --> power = log(8)/log(6) ~ 1.161
+            itp *= tc_ratio**1.161
 
-        # The second adjustment is a multiplicative malus for too many active runs
-        itp *= 36.0 / (36.0 + count * count)
+        # The second adjustment is a multiplicative malus for too many active runs.
+        # The aggregate throughput share is proportional to count times this factor,
+        # and reaches its maximum at 4 active tests.
+        itp *= 16.0 / (16.0 + count * count)
 
         # Latency focus: max +100% bonus at 200k games
         # (At current default bounds, 200k games is a typical neutral-elo duration)
@@ -1490,10 +1492,23 @@ class RunDb:
         n = r["wins"] + r["losses"] + r["draws"]
         add_bonus = min(n / 200_000, 1.0)
 
-        # Small bonus for high LLR (more for strong-gainer bounds)
+        # Bonus proportional to positive LLR
         if sprt := run["args"].get("sprt"):
-            if sprt.get("llr", 0.0) > 2.0:
-                add_bonus += 0.1 + 0.1 * (sprt.get("elo0", 0.0) > 0.0)
+            llr = sprt.get("llr", 0.0)
+            if llr > 0.0:
+                add_bonus += llr / 2.0
+
+        # TODO: Replace these placeholders with contributor and merge history lookups.
+        # More than 100 CPU hours contributed this month.
+        is_cpu_contributor = False
+        # In this month's top 20 contributors.
+        is_top20_contributor = False
+        # Among the first 15 tests after the contributor's latest SF master merge.
+        is_test15_after_last_merge = False
+
+        itp *= 1.0 + 0.2 * is_cpu_contributor
+        itp *= 1.0 + 0.3 * is_top20_contributor
+        itp *= 1.0 + 0.4 * is_test15_after_last_merge
 
         run["args"]["itp"] = itp * (1.0 + add_bonus)
 
